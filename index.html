@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>학교 게시판</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Noto Sans KR', sans-serif; background: #f5f5f5; color: #333; }
+    header { background: #3a7bd5; color: white; padding: 20px; text-align: center; }
+    header h1 { font-size: 1.5rem; }
+    .container { max-width: 800px; margin: 30px auto; padding: 0 16px; }
+
+    /* 글쓰기 폼 */
+    .write-box { background: white; border-radius: 12px; padding: 24px; margin-bottom: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .write-box h2 { margin-bottom: 16px; font-size: 1rem; color: #555; }
+    .form-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    input[type="text"], textarea, input[type="password"] {
+      width: 100%; padding: 10px 14px; border: 1px solid #ddd;
+      border-radius: 8px; font-size: 0.95rem; font-family: inherit;
+    }
+    textarea { height: 100px; resize: vertical; }
+    .btn { padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-size: 0.95rem; }
+    .btn-primary { background: #3a7bd5; color: white; width: 100%; margin-top: 8px; }
+    .btn-primary:hover { background: #2f63b0; }
+    .btn-danger { background: #e74c3c; color: white; font-size: 0.8rem; padding: 5px 10px; }
+
+    /* 게시글 목록 */
+    .post-list { display: flex; flex-direction: column; gap: 16px; }
+    .post-card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .post-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+    .post-title { font-size: 1.05rem; font-weight: bold; }
+    .post-meta { font-size: 0.8rem; color: #999; margin-top: 4px; }
+    .post-content { line-height: 1.7; white-space: pre-wrap; color: #444; }
+    .delete-area { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+    .delete-pw { width: 100px; padding: 5px 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 0.8rem; }
+    .empty { text-align: center; color: #aaa; padding: 40px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📌 학교 게시판</h1>
+</header>
+
+<div class="container">
+  <!-- 글쓰기 -->
+  <div class="write-box">
+    <h2>✏️ 새 글 쓰기</h2>
+    <div class="form-row">
+      <input type="text" id="nickname" placeholder="닉네임" style="flex:1">
+      <input type="password" id="password" placeholder="비밀번호 (글 삭제용)" style="flex:1">
+    </div>
+    <input type="text" id="title" placeholder="제목" style="margin-bottom:10px">
+    <textarea id="content" placeholder="내용을 입력하세요..."></textarea>
+    <button class="btn btn-primary" onclick="submitPost()">게시하기</button>
+  </div>
+
+  <!-- 글 목록 -->
+  <div class="post-list" id="postList">
+    <div class="empty">게시글을 불러오는 중...</div>
+  </div>
+</div>
+
+<!-- Firebase SDK -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, orderBy, serverTimestamp }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  // ✅ 여기를 본인의 Firebase 설정으로 교체하세요!
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+import { getAnalytics } from "firebase/analytics";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyAVEDXJdj6Dkts5L-mP9KyFzYTSq1bW6m8",
+  authDomain: "chaplain-s-board.firebaseapp.com",
+  projectId: "chaplain-s-board",
+  storageBucket: "chaplain-s-board.firebasestorage.app",
+  messagingSenderId: "933408185681",
+  appId: "1:933408185681:web:46fecfdc616512f8e1c770",
+  measurementId: "G-G7S09JEZR3"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+const analytics = getAnalytics(app);
+
+  // 글 목록 불러오기
+  async function loadPosts() {
+    const postList = document.getElementById('postList');
+    postList.innerHTML = '<div class="empty">불러오는 중...</div>';
+    try {
+      const q = query(collection(db, "posts"), orderBy("createdAt", "desc"));
+      const snapshot = await getDocs(q);
+      if (snapshot.empty) {
+        postList.innerHTML = '<div class="empty">아직 게시글이 없어요. 첫 글을 남겨보세요!</div>';
+        return;
+      }
+      postList.innerHTML = '';
+      snapshot.forEach(docSnap => {
+        const d = docSnap.data();
+        const date = d.createdAt?.toDate().toLocaleString('ko-KR') || '';
+        postList.innerHTML += `
+          <div class="post-card">
+            <div class="post-header">
+              <div>
+                <div class="post-title">${escapeHtml(d.title)}</div>
+                <div class="post-meta">✍️ ${escapeHtml(d.nickname)} · ${date}</div>
+              </div>
+              <div class="delete-area">
+                <input class="delete-pw" type="password" placeholder="비밀번호" id="pw-${docSnap.id}">
+                <button class="btn btn-danger" onclick="deletePost('${docSnap.id}', '${escapeHtml(d.password)}')">삭제</button>
+              </div>
+            </div>
+            <div class="post-content">${escapeHtml(d.content)}</div>
+          </div>`;
+      });
+    } catch (e) {
+      postList.innerHTML = '<div class="empty">글을 불러오지 못했어요. 잠시 후 다시 시도해주세요.</div>';
+    }
+  }
+
+  // 글 등록
+  window.submitPost = async function() {
+    const nickname = document.getElementById('nickname').value.trim();
+    const password = document.getElementById('password').value.trim();
+    const title    = document.getElementById('title').value.trim();
+    const content  = document.getElementById('content').value.trim();
+    if (!nickname || !password || !title || !content) {
+      alert('닉네임, 비밀번호, 제목, 내용을 모두 입력해주세요.');
+      return;
+    }
+    try {
+      await addDoc(collection(db, "posts"), {
+        nickname, password, title, content,
+        createdAt: serverTimestamp()
+      });
+      document.getElementById('title').value = '';
+      document.getElementById('content').value = '';
+      alert('게시글이 등록되었습니다!');
+      loadPosts();
+    } catch (e) {
+      alert('등록 중 오류가 발생했습니다.');
+    }
+  };
+
+  // 글 삭제
+  window.deletePost = async function(id, storedPw) {
+    const inputPw = document.getElementById('pw-' + id).value;
+    if (inputPw !== storedPw) {
+      alert('비밀번호가 틀렸습니다.');
+      return;
+    }
+    if (!confirm('정말 삭제할까요?')) return;
+    try {
+      await deleteDoc(doc(db, "posts", id));
+      alert('삭제되었습니다.');
+      loadPosts();
+    } catch (e) {
+      alert('삭제 중 오류가 발생했습니다.');
+    }
+  };
+
+  function escapeHtml(str) {
+    return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  loadPosts();
+</script>
+
+</body>
+</html>
